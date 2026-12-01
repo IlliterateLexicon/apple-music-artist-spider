@@ -1,0 +1,3 @@
+name: apple-music
+services:
+  spider: { build: { context: . }, network_mode: host, environment: [ userToken ], volumes: [ ./spider/:/root/ ] }
