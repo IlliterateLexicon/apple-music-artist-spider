@@ -17,5 +17,18 @@ export LP_USERTOKEN=$(cat userToken.data)
 export LP_AUTHTOKEN=$(cat authToken.data)
 
 # output and watch
-cd /root && rm /root/out.data
-cat ./music.js ./spidr.js | lightpanda run - | tee /root/out.data
+cd /root
+[ -f .cache/artist.data ] || touch .cache/artist.data
+
+while [ true ]; do
+	[ -f .cache/temp.data ] && rm .cache/temp.data
+	echo "updateing data..."
+	cat ./music.js ./spidr.js | lightpanda run - > .cache/temp.data
+	if [  $(diff -s .cache/artist.data  .cache/temp.data) ]; then
+		echo "files are the same"
+	else 
+		echo "files are differnt"
+	fi
+	echo "sleep 30"
+	sleep 30
+done

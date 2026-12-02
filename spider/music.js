@@ -42,7 +42,7 @@ music.library.getAlbums = async function(max) {
 
 	// extract and recontruct relavent fields asyncly 
 	return Promise.all(requests).then(resolves => resolves.map(promise => promise.data).flat().map(album => {
-		if (!album) return null;
+		if (!album) return undefined;
 
 		let cdata  = album.relationships.catalog.data[0]
 		let adata  = album.relationships.artists.data[0]
