@@ -1,63 +1,93 @@
 let music = {}
 
-music.page = new Page()
+// create page, goto origin 
+music.init = async function() {
+	[ this.page, this.origin, this.apibase ] = [ new Page(), "music.apple.com", "api.music.apple.com/v1" ]
+	await this.page.goto(music.origin) 
 
-music.origin  =  "music.apple.com",
-music.apibase =  "api.music.apple.com/v1",
-
-// goto correct origin so we can send requests
-await music.page.goto(music.origin) 
-
-// load cached user and auth tokens (dumps authToken to console if not exported ) ( see entry.sh )
-music.userToken = await music.page.evaluate(`return "$LP_USERTOKEN"`)
-music.authToken = await music.page.evaluate(`return "$LP_AUTHTOKEN"`)
-if ( music.authToken == "\$LP_AUTHTOKEN" ) console.log(await music.page.evaluate(`new URLSearchParams(new URL(document.body.querySelector("iframe").src).search).get("devToken")`));
+	// load cached user and auth tokens (dumps authToken to console if not exported ) ( see entry.sh )
+	this.userToken = await this.page.evaluate(`return "$LP_USERTOKEN"`)
+	this.authToken = await this.page.evaluate(`return "$LP_AUTHTOKEN"`)
+	if ( this.authToken == "\$LP_AUTHTOKEN" ) console.log(await this.page.evaluate(`new URLSearchParams(new URL(document.body.querySelector("iframe").src).search).get("devToken")`));
+}
 
 // send an async request to the apple music api 
 music.request = async function (href, ...q) {
-	const endpoint = `https://${music.apibase}/${href}?${encodeURI(q.join("&"))}`
-	const headers  = `{ headers: { accept: '*/*', authorization: "Bearer ${music.authToken}", "media-user-token": "${music.userToken}" }}`
-	return music.page.evaluate(`return await fetch("${endpoint}", ${headers}).then(res => res.json())`).then(res => JSON.parse(res)).catch(error => music.request(href, ...q))
+	const endpoint = `https://${this.apibase}/${href}?${encodeURI(q.join("&"))}`
+	const headers  = `{ headers: { accept: '*/*', authorization: "Bearer ${this.authToken}", "media-user-token": "${this.userToken}" }}`
+	return this.page.evaluate(`return await fetch("${endpoint}", ${headers}).then(res => res.json())`).then(res => JSON.parse(res)).catch(error => this.request(href, ...q))
 }
-
-// functions to interact with the users library
-music.library = {}
 
 // get total of a type of media in library
-music.library.getTotal = async function(type) {
-	return music.request("me/library/"+type, "limit=1").then(res => res.meta.total)
-}
+music.getTotal = async function(type) { return this.request("me/library/"+type, "limit=1").then(res => res.meta.total) }
 
 // get all songs from 0 to max (defaults to all)
-music.library.getSongs = async function(max) {
-	// get loop values (total, remainder, offset )
-	const ttl = max ? max : await music.library.getTotal("songs")
-	const rem = ttl % 100
-	const off = ttl - rem
+music.getSongs = async function(max, func) { // passed func is still async for each request
+	let requests = []
+	const ttl = max? max: await this.getTotal("songs")
+	const [ rem, off ] = [ ttl%100, ttl-(ttl%100) ] 
+	
+	// push all requests (max 100 results per req) 
+	func = func ? func : async ( data ) => { return data }
+	for (let ofi=0; ofi<off; ofi+=100)
+	requests.push(       this.request("me/library/songs", "limit="+100, "offset="+ofi ).then(res => func(res?.data)));
+	requests.push( rem ? this.request("me/library/songs", "limit="+rem, "offset="+off ).then(res => func(res?.data)) : null )
 
-	// push all requests asyncly (100 results max per request)
-	let requests = []; for (let ofi=0; ofi<ttl-rem; ofi+=100)
-	requests.push( music.request("me/library/songs", "includeOnly=catalog,artists", "limit="+100, "offset="+ofi ));
-	requests.push( music.request("me/library/songs", "includeOnly=catalog,artists", "limit="+rem, "offset="+off ))
-
-	// return a promise that extracts the relavent feilds from the responses extract and recontruct relavent fields asyncly 
-	return Promise.all(requests).then(res => res.map(res => res.data).flat().map(song => {
-		if (!song) return;
-		
-		let cdata  = song.relationships.catalog.data[0]
-		let adata  = song.relationships.artists.data[0]?.relationships.catalog.data[0]
-
-		if (!adata) adata = { attributes: { name: "Various Artists", url: cdata?.attributes.url.split('?')[0] }}
-
-		return {
-			name: song.attributes.name,
-			lid: song.id,
-			cid: cdata?.id,
-			isrc: cdata?.attributes.isrc,
-			artist: {
-				name: adata?.attributes.name,
-				url:  adata?.attributes.url
-			}
-		}
-	}))
+	return Promise.all(requests).then(res => res.flat().filter(Boolean))
 }
+
+// returns a list of song cids from the users library
+music.getSongCids = async function ( max ) {
+	return this.getSongs(max, async (songs) => {
+		return songs.map(song => song.attributes.playParams?.catalogId).filter(Boolean)
+	})
+}
+
+// returns a list of artist cids based on the songs in a users library
+music.getSongArtists = async function ( max ) {
+	return this.getSongCids(max).then( cids => {
+		let requests = []
+		const ttl = cids.length
+		const off = ttl-(ttl%300)
+		
+		const func = async ( songs ) => { return songs.map(song => song.relationships.artists.data ) } 
+		for ( let ofi=0; ofi<off; ofi+=300)
+		requests.push(this.request("catalog/us/songs", "includeOnly=artists", "ids="+cids.slice(ofi, ofi+300).join(',')).then(res => func(res?.data)));
+		requests.push(this.request("catalog/us/songs", "includeOnly=artists", "ids="+cids.slice(off, ttl+000).join(',')).then(res => func(res?.data)))
+		
+		return Promise.all(requests).then(res => res.flat(3).filter(Boolean))
+	})
+}
+
+// returns a list of artist cids based on the songs in a users library
+music.getSongArtistCids = async function ( max ) {
+	return this.getSongArtists(max)
+		.then(artists => artists.map( artist => artist?.id ))
+		.then(artists => ([...new Set(artists) ]).sort() )
+}
+
+// returns all albums from each artist cid based on songs in a users library
+music.getSongArtistsAlbums = async function (max) {
+	const overflow = []
+	const func = async (res) => { 
+		if ( res.errors ) return null;
+		if ( res.next ) {
+			const [ _, cid, off ] = res.next.match(/artists\/(\d+)\/albums\?offset=(\d+)/)
+			console.error("overflow!", cid, off)
+			overflow.push( this.request(`catalog/us/artists/${cid}/albums`, `offset=${off}`, "limit=100").then(res => { console.error("overflow resolve"); func(res)}) )
+		}
+
+		const albums = res.data
+		return albums?.map(album => album.attributes.url)
+	}
+	return this.getSongArtistCids(max)
+			.then(cids => cids.map(cid => this.request(`catalog/us/artists/${cid}/albums`, "limit=100")
+			.then(results => func(results)
+		)))
+			.then(requests => Promise.all(requests)
+			.then(results  => Promise.allSettled(overflow)
+			.then(over => overflow.concat(results).flat()
+		)))
+}
+
+await music.init()

@@ -1,3 +1,4 @@
+
 # cache and export userToken and authToken
 	[ -d .cache ] || mkdir .cache && cd .cache
 
@@ -21,11 +22,12 @@
 
 	export LP_USERTOKEN=$(cat userToken.data)
 	export LP_AUTHTOKEN=$(cat authToken.data)
-	export LP_SYNCTIME=$(( $(date +%s) + 5 )) # must be long enough for js to start the first time 
+	export LP_SYNCTIME=$(( $(date +%s) + 5 )) # enough time to start the lightpanda process
+	export LP_LOOPTIME=120 # the ttl time of the loop
 
 cd /root
 
-echo "sync time is in 5 seconds..."
+echo "sync at t+$(($LP_SYNCTIME - $(date +%s))) seconds..."
 ( cat ./music.js ./spidr.js | lightpanda run - >> .cache/output.data ) &
 
 # block till sync time
@@ -34,19 +36,19 @@ while [ $LP_SYNCTIME -ne $(date +%s) ]; do true; done
 # synced loop ? 
 while [ true ]; do
 	cd /root/
-	echo "sh: sync t+$(($(date +%s)-$LP_SYNCTIME))"
+	echo "sh: [t+$(($(date +%s)-$LP_SYNCTIME))] sync"
 
 	# start timer in background, wait 3/4 of loop (allowing js to write)
-	( sleep 20 ) &
-	sleep 15 # wait 
+	( sleep $LP_LOOPTIME ) &
+	sleep $((($LP_LOOPTIME/4)*3))
 
 	# write data, remove non unique artists
 	cd /root/.cache
 	cat artists.data output.data | sort -u > artists.data
 	echo -en > output.data
-	echo "unique artists: $(cat artists.data | wc -l)"
+	#echo "unique artists: $(cat artists.data | wc -l)"
 
 	# trigger download if necccary
-	echo "sh: data consumed, waiting for sync..."
+	echo "sh: [t+$(($(date +%s)-$LP_SYNCTIME))] read data. waiting for sync."
 	wait $!
 done

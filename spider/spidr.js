@@ -5,20 +5,19 @@ while ( time != synctime ) time = Math.floor(Date.now()/1000);
 
 while ( true ) {
 	// start timeout in background
-	console.error("js: sync t+"+ (Math.floor(Date.now()/1000)-synctime))
-	let sync = music.page.evaluate("new Promise(r => setTimeout(r, 20 * 1000))")
+	time = await Math.floor(Date.now() / 1000)
+	let sync = music.page.evaluate("new Promise(r => setTimeout(r, $LP_LOOPTIME * 1000))")
+	console.error(`js: [t+${time-synctime}] sync`)
 
-	// get relavent data
-	let songs, artists
-	songs   = ( await music.library.getSongs() ).filter(Boolean)
-	artists = songs.map(song => song.artist.url).filter(Boolean)
-	artists = ([...new Set(artists) ]).sort() // remove duplicate entries and sort
-	//console.log(`{\n\t1072351002: "https://music.apple.com/us/artist/fraxiom/1072351002"\n}`)
-	// log data 
+	let albums = await music.getSongArtistsAlbums()
 	
-	artists.forEach(artist => console.log(artist));
-	console.error("js: data logged")
+	//console.error(JSON.stringify(albums, null, 2))
+	console.error(albums.length)
 
+	// ync
+	time = await Math.floor(Date.now() / 1000)
+	console.log(albums?.join('\n'))
+	console.error(`js: [t+${time-synctime}] wrote data. waiting for read.`)
 	await sync 
 }
 	

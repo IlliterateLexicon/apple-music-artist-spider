@@ -1,0 +1,2 @@
+the artists.data file shbould contain all artist urls. in the case that a album isnt accociated with a artist ( Various artists ) the album url is returned instead
+
