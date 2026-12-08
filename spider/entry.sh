@@ -22,12 +22,12 @@
 
 	export LP_USERTOKEN=$(cat userToken.data)
 	export LP_AUTHTOKEN=$(cat authToken.data)
-	export LP_SYNCTIME=$(( $(date +%s) + 5 )) # enough time to start the lightpanda process
-	export LP_LOOPTIME=120 # the ttl time of the loop
+	export LP_SYNCTIME=$(( $(date +%s) + $delay )) # enough time to start the lightpanda process
+	export LP_LOOPTIME=$loop # the ttl time of the loop
 
 cd /root
 
-echo "sync at t+$(($LP_SYNCTIME - $(date +%s))) seconds..."
+printf "sh: [sync%+i] init\n" $(($(date +%s)-$LP_SYNCTIME))
 ( cat ./music.js ./spidr.js | lightpanda run - >> .cache/output.data ) &
 
 # block till sync time
@@ -36,7 +36,7 @@ while [ $LP_SYNCTIME -ne $(date +%s) ]; do true; done
 # synced loop ? 
 while [ true ]; do
 	cd /root/
-	echo "sh: [t+$(($(date +%s)-$LP_SYNCTIME))] sync"
+	printf "sh: [sync%+i] sync\n" $(($(date +%s)-$LP_SYNCTIME))
 
 	# start timer in background, wait 3/4 of loop (allowing js to write)
 	( sleep $LP_LOOPTIME ) &

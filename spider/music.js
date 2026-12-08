@@ -1,13 +1,23 @@
 let music = {}
 
-// create page, goto origin 
+const numWithSign = new Intl.NumberFormat("en-US", {signDisplay: "always"})
+
+// some utility functions
+music.time  =    () => { return Math.floor(Date.now() / 1000) }
+music.log   = (msg) => { console.error(`js: [sync${numWithSign.format(music.time()-music.synctime)}] ${msg}`) }
+music.lpenv = async (env) => { return await music.page.evaluate(`"$LP_${env.toUpperCase()}"`) }
+music.sleep = async (sec) => { return await music.page.evaluate(`new Promise(r => setTimeout(r, ${sec*1000}))`, { timeout: 864 * 100000 }) }
+
+// create page, goto origin, load env varibles
 music.init = async function() {
 	[ this.page, this.origin, this.apibase ] = [ new Page(), "music.apple.com", "api.music.apple.com/v1" ]
 	await this.page.goto(music.origin) 
 
-	// load cached user and auth tokens (dumps authToken to console if not exported ) ( see entry.sh )
-	this.userToken = await this.page.evaluate(`return "$LP_USERTOKEN"`)
-	this.authToken = await this.page.evaluate(`return "$LP_AUTHTOKEN"`)
+	this.synctime  = await this.lpenv("synctime")
+	this.looptime  = await this.lpenv("looptime")
+	this.userToken = await this.lpenv("usertoken")
+	this.authToken = await this.lpenv("authtoken")
+	music.log(`sync=${this.synctime}; loop=${this.looptime}`)
 	if ( this.authToken == "\$LP_AUTHTOKEN" ) console.log(await this.page.evaluate(`new URLSearchParams(new URL(document.body.querySelector("iframe").src).search).get("devToken")`));
 }
 

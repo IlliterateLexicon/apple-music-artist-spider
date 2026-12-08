@@ -1,22 +1,15 @@
-// wait for inital sync
-let time = Math.floor(Date.now() / 1000)
-const synctime = await music.page.evaluate("$LP_SYNCTIME")
-while ( time != synctime ) time = Math.floor(Date.now()/1000);
-
-while ( true ) {
-	// start timeout in background
-	time = await Math.floor(Date.now() / 1000)
-	let sync = music.page.evaluate("new Promise(r => setTimeout(r, $LP_LOOPTIME * 1000))")
-	console.error(`js: [t+${time-synctime}] sync`)
-
-	let albums = await music.getSongArtistsAlbums()
+let time, sync, albums
+do {
+	// await inital sync; start timeout in background
+	time = music.time()
+	if ( time < music.synctime ) continue; music.log("sync")
+	sync = music.page.evaluate(`new Promise(r => setTimeout(r, ${1000 * music.looptime}))`, { timeout: 86400000 })
 	
-	//console.error(JSON.stringify(albums, null, 2))
-	console.error(albums.length)
+	// [albums] <- [artists] <- [songs] <- [user library]
+	albums = await music.getSongArtistsAlbums(1)
+	console.log(albums.join('\n'))
+	music.log(`wrote ${albums.length} urls. waiting for read.`)
 
-	// sync
-	time = await Math.floor(Date.now() / 1000)
-	console.log(albums?.join('\n'))
-	console.error(`js: [t+${time-synctime}] wrote data. waiting for read.`)
-	await sync 
-}
+	// sh reads at 3/4 of looptime; sync with sh
+	await sync
+} while ( true )
